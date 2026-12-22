@@ -1,0 +1,108 @@
+# Settings for the release gate. The decision logic is in policy/release/.
+# A change here needs a code owner's approval (see .github/CODEOWNERS).
+
+stages:
+  pull_request:
+    needs_change: true
+    needs_artifact: false
+    reports: &all
+      - bandit
+      - semgrep
+      - pip-audit-app
+      - pip-audit-dev
+      - gitleaks
+      - trivy-config
+      - trivy-image
+      - zap
+      - context
+      - policies
+  main:
+    needs_change: false
+    needs_artifact: false
+    reports: *all
+  release:
+    needs_change: false
+    needs_artifact: true
+    reports: [trivy-image]
+
+reports:
+  bandit: {parser: bandit, file: bandit.json}
+  semgrep: {parser: semgrep, file: semgrep.json}
+  pip-audit-app: {parser: pip-audit, file: pip-audit-app.json}
+  pip-audit-dev: {parser: pip-audit, file: pip-audit-dev.json}
+  gitleaks: {parser: gitleaks, file: gitleaks.json}
+  trivy-config: {parser: trivy, file: trivy-config.json}
+  trivy-image: {parser: trivy, file: trivy-image.json}
+  zap: {parser: zap, file: zap.json}
+  context: {parser: shipgate, file: context.json}
+  policies: {parser: shipgate, file: policies.json}
+
+# Lowest severity that blocks, per kind of finding. Lower ones are recorded only.
+block_at:
+  secrets: low
+  sast: medium
+  sca: high
+  container: high
+  iac: high
+  policy: high
+  context: high
+  dast: medium
+
+# No released fix means nothing to do yet: warn, unless the finding is critical.
+wait_for_fix: [sca, container]
+# These can't be waived by an exception or by the baseline.
+never_waive: [secrets]
+exception_max_days: 90
+
+# Accounts used by automation. Their reviews never count as an approval.
+agent_identities: ["secure-ai-banking-coder[bot]", "secure-ai-banking-reviewer[bot]"]
+
+change:
+  first_party: [bank, shipgate, agents]
+  needs_tests: ["app/bank/**/*.py", "shipgate/*.py", "agents/*.py"]
+  # Files that decide what runs, who may do it, or how the code is judged.
+  protected_paths:
+    - ".github/**"
+    - ".claude/**"
+    - ".mcp.json"
+    - "CLAUDE.md"
+    - "policy/**"
+    - "security/**"
+    - "shipgate/**"
+    - "agents/**"
+    - "deploy/**"
+    - "scripts/**"
+    - "app/Dockerfile"
+    - "app/bank/auth.py"
+    - "**/requirements*"
+    - "pyproject.toml"
+    # Settings that scanners pick up on their own.
+    - "**/.bandit"
+    - "**/.gitleaks*"
+    - "**/.semgrepignore"
+    - "**/.trivyignore*"
+    - "**/trivy.yaml"
+  # Tests and docs have to write the markers down in order to talk about them.
+  suppression_exempt: ["**/tests/**", "**/*.md", "shipgate/change.py", "demo/**"]
+  # A new direct dependency must be reviewed and added here first. This stops
+  # packages that an assistant made up and an attacker later registered.
+  approved_packages:
+    - anthropic
+    - bandit
+    - fastapi
+    - httpx
+    - jsonschema
+    - mcp
+    - pip-audit
+    - pydantic
+    - pyjwt
+    - pytest
+    - pyyaml
+    - ruff
+    - semgrep
+    - shellcheck-py
+    - uvicorn
+  import_names: {jwt: pyjwt, yaml: pyyaml}
+
+# Files that coding assistants read as instructions.
+assistant_files: ["CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/**", ".cursor/**", ".github/*.md", "**/README.md", "docs/**/*.md"]

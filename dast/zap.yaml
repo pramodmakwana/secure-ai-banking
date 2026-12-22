@@ -1,0 +1,27 @@
+# ZAP plan: import the API description, attack it, report.
+# ZAP adds the sign-in header itself, from the variable ZAP_AUTH_HEADER_VALUE.
+env:
+  contexts:
+    - name: bank
+      urls: ["${BANK_URL}"]
+  parameters: {failOnError: true, failOnWarning: false, progressToStdout: true}
+jobs:
+  - type: replacer
+    rules:
+      - description: Transfers need this header
+        matchType: req_header
+        matchString: Idempotency-Key
+        replacementString: zap-scan-0001
+  - type: openapi
+    parameters:
+      apiUrl: "${BANK_URL}/openapi.json"
+      targetUrl: "${BANK_URL}"
+      context: bank
+    tests:
+      # Fails the scan if ZAP saw too little of the API for a clean result to mean anything.
+      - {type: stats, statistic: openapi.urls.added, operator: ">=", value: 6, onFail: error}
+  - type: passiveScan-wait
+  - type: activeScan
+    parameters: {context: bank, maxScanDurationInMins: 10}
+  - type: report
+    parameters: {template: traditional-json, reportDir: "${REPORT_DIR}", reportFile: zap.json}

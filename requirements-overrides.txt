@@ -1,0 +1,5 @@
+# Semgrep pins older versions of these two, which have known vulnerabilities.
+# Its rule tests pass with the fixed versions. Remove a line once Semgrep catches up.
+# Because of this file, install with `pip install --no-deps` (the lock is complete).
+mcp>=1.30,<2
+wcmatch>=11.2

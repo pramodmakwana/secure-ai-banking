@@ -1,0 +1,84 @@
+# Rules written for this code base. Bandit covers general Python problems; these
+# cover the bank's own rules, which no general rule set knows about.
+rules:
+  - id: sql-built-from-string
+    languages: [python]
+    severity: ERROR
+    message: Build SQL with ? parameters, never from an f-string, % or +.
+    metadata: {cwe: "CWE-89: SQL Injection"}
+    patterns:
+      - pattern-either:
+          - pattern: $DB.execute(f"...{$X}...", ...)
+          - pattern: $DB.execute($A + $B, ...)
+          - pattern: $DB.execute("..." % $X, ...)
+          - pattern: $DB.execute("...".format(...), ...)
+          - pattern: $SELF._all(f"...{$X}...", ...)
+          - pattern: $SELF._all($A + $B, ...)
+          - pattern: $SELF._all("..." % $X, ...)
+          - pattern: $SELF._all("...".format(...), ...)
+
+  - id: endpoint-without-user
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This endpoint does not ask who is calling. Add `user: User`, or add the
+      function to the public list in this rule after a review.
+    metadata: {cwe: "CWE-306: Missing Authentication for Critical Function"}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @app.$METHOD($PATH, ...)
+              def $NAME(...):
+                  ...
+          - pattern: |
+              @app.$METHOD($PATH, ...)
+              async def $NAME(...):
+                  ...
+      - metavariable-regex: {metavariable: $METHOD, regex: ^(get|post|put|patch|delete)$}
+      - metavariable-regex: {metavariable: $NAME, regex: ^(?!(health|login)$)}
+      - pattern-not: |
+          @app.$METHOD($PATH, ...)
+          def $NAME(..., user: User, ...):
+              ...
+      - pattern-not: |
+          @app.$METHOD($PATH, ...)
+          async def $NAME(..., user: User, ...):
+              ...
+
+  - id: money-as-float
+    languages: [python]
+    severity: WARNING
+    message: Keep money in whole cents. A float loses cents to rounding.
+    metadata: {cwe: "CWE-682: Incorrect Calculation"}
+    patterns:
+      - pattern-either:
+          - pattern: float($X.$AMOUNT)
+          - pattern: float($AMOUNT)
+          - pattern: "$AMOUNT: float = $VALUE"
+          - pattern: "$AMOUNT: float"
+      # Only names that look like money.
+      - metavariable-regex: {metavariable: $AMOUNT, regex: .*(amount|balance|cents|limit).*}
+
+  - id: jwt-check-disabled
+    languages: [python]
+    severity: ERROR
+    message: Tokens must be verified with a fixed algorithm.
+    metadata: {cwe: "CWE-347: Improper Verification of Cryptographic Signature"}
+    pattern-either:
+      - pattern: "jwt.decode(..., options={..., 'verify_signature': False, ...}, ...)"
+      - pattern: jwt.decode(..., algorithms=[..., "none", ...], ...)
+
+  - id: model-output-executed
+    languages: [python]
+    severity: ERROR
+    message: Text from a model is untrusted input. Validate it against a schema, never run it.
+    metadata: {cwe: "CWE-94: Code Injection"}
+    mode: taint
+    pattern-sources:
+      - pattern: $MODEL.classify(...)
+    pattern-sinks:
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: subprocess.$RUN(...)
+      - pattern: os.system(...)
+      - pattern: $DB.execute(...)

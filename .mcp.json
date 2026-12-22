@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "repo": {
+      "command": "python",
+      "args": ["-m", "shipgate.cli", "mcp-proxy", "--agent", "coding-agent"]
+    }
+  }
+}

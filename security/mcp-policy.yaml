@@ -1,0 +1,54 @@
+# What each AI agent may do through MCP. Anything not listed is refused.
+#
+# merge_pull_request exists on the server and no agent has it. The coding agent
+# can't review, and the review agent can't write code.
+
+servers:
+  repo:
+    command: [python, -m, agents.repo_server]
+    env: [PATH]  # The only variables passed on. No tokens or keys.
+    # Hash of each reviewed tool's name, description and schema. If the server
+    # changes one, the tool is refused until a person runs
+    # `python -m scripts.pin_mcp_tools`, reads the change and updates the hash.
+    tool_hashes:
+      list_files: 336a6fdcb4c0d89025594a0d449f95fb336a8fc152e510943de8ce984ca61bdb
+      read_file: 00362df3908db2d5810c251019122e5c274a3f2ffb68a9a2a7d8b3a8429318cb
+      write_file: ceccb0b4ac982713b691833d95af44ca67a9136c8ffc2ddb167627055b04785a
+      run_tests: 1746d236cd5d6e7f3ef60d535162728f9e21c26e0ef6bf84695e1a3acf749cad
+      read_diff: 820ef88020cc6fd15f27048872ec5f720bdeb4558c9a45a5fe48e7add15b8343
+      open_pull_request: 54e59ff8a1b285e568efb54140dca8a5006de82cdcb73a9a010d70fefb15824c
+      post_review: 4355e9739b9e1822a376a428174fe39e1dae4420a715d766793ce2c6f6f09d2f
+      merge_pull_request: 3b8b7836fe93e96bf3ed91ef244fbdfd70a6fc886828e57d1856b1ca3038d7db
+
+agents:
+  coding-agent:
+    server: repo
+    calls_per_minute: 60
+    tools:
+      list_files:
+        directory: {allow_paths: ["**"], deny_paths: [".git", ".git/**"]}
+      read_file:
+        path: &readable
+          allow_paths: ["**"]
+          deny_paths: [".git/**", ".shipgate/**", "**/.env*", "**/*.pem", "**/*.key", "**/*.tfstate*"]
+      write_file:
+        path:
+          allow_paths: ["app/bank/**/*.py", "app/tests/**/*.py", "docs/**/*.md"]
+          deny_paths: ["app/bank/auth.py", "app/bank/config.py"]
+        content: {max_bytes: 100000}
+      run_tests: {}
+      open_pull_request:
+        title: {max_bytes: 200}
+        body: {max_bytes: 10000}
+
+  review-agent:
+    server: repo
+    calls_per_minute: 60
+    tools:
+      list_files:
+        directory: {allow_paths: ["**"], deny_paths: [".git", ".git/**"]}
+      read_file:
+        path: *readable
+      read_diff: {}
+      post_review:
+        body: {max_bytes: 20000}

@@ -1,0 +1,163 @@
+name: Checks
+
+on:
+  pull_request:
+  # An approval arrives after the first run, so judge the change again.
+  pull_request_review:
+    types: [submitted, dismissed]
+  push:
+    branches: [main]
+  # New vulnerabilities appear in old code, so look again every night.
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions: {}
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  # The change being judged, and the protected version whose rules judge it.
+  CHANGE: ${{ github.event.pull_request.head.sha || github.sha }}
+  TRUSTED: ${{ github.event.pull_request.base.sha || github.sha }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - &harden
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CHANGE }}
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install --quiet --no-deps --require-hashes --requirement requirements-dev.txt
+      - run: |
+          scripts/install-tools.sh "$RUNNER_TEMP/bin" opa actionlint cosign kubectl kubeconform \
+            kyverno terraform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: make lint
+      - run: make test
+
+  static-scans:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *harden
+      - &checkout-change
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CHANGE }}
+          path: change
+          fetch-depth: 0
+          persist-credentials: false
+      - &checkout-trusted
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TRUSTED }}
+          path: trusted
+          persist-credentials: false
+      - *python
+      - run: pip install --quiet --no-deps --require-hashes --requirement trusted/requirements-dev.txt
+      - run: |
+          trusted/scripts/install-tools.sh "$RUNNER_TEMP/bin" opa trivy gitleaks kubectl terraform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: trusted/scripts/scan.sh change reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-static
+          path: reports/
+          if-no-files-found: error
+
+  image-scans:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - *harden
+      - *checkout-change
+      - *checkout-trusted
+      - run: |
+          trusted/scripts/install-tools.sh "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: docker build --file change/app/Dockerfile --tag bank:test change
+      - run: |
+          mkdir -p reports
+          trivy image bank:test --quiet --scanners vuln --format json --output reports/trivy-image.json
+      - run: trusted/scripts/dast.sh bank:test reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-image
+          path: reports/
+          if-no-files-found: error
+
+  gate:
+    # The one check that branch rules require. It runs even when a scan crashed,
+    # because a missing report must block instead of being skipped.
+    if: ${{ !cancelled() }}
+    needs: [test, static-scans, image-scans]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - *harden
+      - *checkout-change
+      - *checkout-trusted
+      - *python
+      - run: pip install --quiet --no-deps --require-hashes --requirement trusted/requirements-dev.txt
+      - run: |
+          trusted/scripts/install-tools.sh "$RUNNER_TEMP/bin" opa
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: reports-*
+          path: reports
+          merge-multiple: true
+      - name: Inspect the change and its approvals
+        if: github.event.pull_request
+        working-directory: trusted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python -m shipgate.cli change --root ../change --base "$TRUSTED" --head "$CHANGE" \
+            --out ../facts/change.json
+          scripts/approvals.sh "$NUMBER" > ../facts/approvals.json
+      - name: Decide
+        working-directory: trusted
+        env:
+          STAGE: ${{ github.event.pull_request && 'pull_request' || 'main' }}
+          TESTS: ${{ needs.test.result }}
+        run: |
+          mkdir -p ../reports
+          status=0
+          python -m shipgate.cli gate --stage "$STAGE" --root ../change --reports ../reports \
+            --change ../facts/change.json --approvals ../facts/approvals.json \
+            --out ../decision || status=$?
+          cat ../decision/decision.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$TESTS" != success ]]; then
+            echo "Tests: $TESTS. The change can't merge until they pass." | tee -a "$GITHUB_STEP_SUMMARY"
+            status=1
+          fi
+          exit "$status"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: decision
+          path: decision/
+          retention-days: 90

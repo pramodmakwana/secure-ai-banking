@@ -1,0 +1,36 @@
+# The cluster's own check, independent of the pipeline: pods in the bank
+# namespace start only from images that this repository's release workflow signed.
+# Needs Kyverno. An image built or signed anywhere else is refused.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: require-signed-bank-image
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: bank}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "*"
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: true
+    required: true
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: ^https://github\.com/pramodmakwana/secure-ai-banking/\.github/workflows/build-and-sign\.yml@refs/tags/v[0-9.]+$
+  validations:
+    - expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers)
+        .map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: The image was not signed by the bank's release workflow.

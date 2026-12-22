@@ -1,0 +1,9 @@
+# Agreed target, in percent of the weighted controls per area. Set it with the
+# client: 100 everywhere is rarely the right first goal.
+Source control: 100
+Pipeline: 100
+Scanning: 100
+Release gate: 100
+Supply chain: 100
+AI-assisted code: 100
+Deployment: 100

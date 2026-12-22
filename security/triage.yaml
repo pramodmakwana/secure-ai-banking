@@ -1,0 +1,3 @@
+# Verdicts from reviewing findings, used for the false-positive rate.
+# fingerprint: "true" (a real problem) or "false" (a false positive)
+{}

@@ -1,0 +1,12 @@
+-r app/requirements.in
+anthropic
+bandit
+httpx
+jsonschema
+mcp<2
+pip-audit
+pytest
+pyyaml
+ruff
+semgrep
+shellcheck-py

@@ -1,0 +1,4 @@
+*
+!app/bank
+!app/requirements.txt
+**/__pycache__

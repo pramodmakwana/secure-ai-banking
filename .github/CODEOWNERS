@@ -1,0 +1,13 @@
+# A code owner must approve changes to the rules, the pipeline and what deploys.
+/.github/        @pramodmakwana
+/.claude/        @pramodmakwana
+/.mcp.json       @pramodmakwana
+/CLAUDE.md       @pramodmakwana
+/policy/         @pramodmakwana
+/security/       @pramodmakwana
+/shipgate/       @pramodmakwana
+/agents/         @pramodmakwana
+/deploy/         @pramodmakwana
+/scripts/        @pramodmakwana
+/app/bank/auth.py @pramodmakwana
+requirements*    @pramodmakwana

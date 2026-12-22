@@ -1,0 +1,12 @@
+# Accepted risks. Each needs every field below, a different approver from its
+# owner, and an end date within 90 days. When it ends, the gate blocks again.
+#
+# - id: EX-001
+#   fingerprint: 0123456789abcdef   # printed by the gate next to the finding
+#   reason: Why this is safe for now, and what limits the damage
+#   owner: github-login
+#   approved_by: another-login
+#   approved_on: 2026-01-10
+#   expires: 2026-03-10
+#   ticket: https://example.com/browse/SEC-1
+[]

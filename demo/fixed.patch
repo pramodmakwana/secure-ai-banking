@@ -1,0 +1,67 @@
+diff --git a/app/bank/main.py b/app/bank/main.py
+index cc16670..599d5ec 100644
+--- a/app/bank/main.py
++++ b/app/bank/main.py
+@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
+ from typing import Annotated
+ 
+ import jwt
+-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
++from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
+ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+ from pydantic import BaseModel, ConfigDict, Field
+ 
+@@ -111,6 +111,12 @@ def create_app(
+             raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+         return bank.transactions(user, account_id)
+ 
++    @app.get("/accounts/search")
++    def search_accounts(
++        name: Annotated[str, Query(min_length=1, max_length=64)], user: User
++    ) -> list[dict]:
++        return bank.search_accounts(user, name)
++
+     @app.post("/transfers", status_code=status.HTTP_201_CREATED)
+     def transfer(
+         body: Transfer,
+diff --git a/app/bank/store.py b/app/bank/store.py
+index 79e7681..257312f 100644
+--- a/app/bank/store.py
++++ b/app/bank/store.py
+@@ -94,6 +94,14 @@ class Store:
+         )
+         return rows[0] if rows else None
+ 
++    def search_accounts(self, owner: str, text: str) -> list[dict]:
++        # instr() instead of LIKE, so % and _ in the search text mean themselves.
++        return self._all(
++            """SELECT id, name, balance_cents FROM accounts
++               WHERE owner = ? AND instr(lower(name), lower(?)) > 0 ORDER BY id""",
++            (owner, text),
++        )
++
+     def transactions(self, owner: str, account_id: str, limit: int = 20) -> list[dict]:
+         return self._all(
+             """SELECT t.id, t.source, t.destination, t.amount_cents, t.reference, t.created_at
+diff --git a/app/tests/test_bank.py b/app/tests/test_bank.py
+index 1c297ab..8a4bf1e 100644
+--- a/app/tests/test_bank.py
++++ b/app/tests/test_bank.py
+@@ -76,6 +76,17 @@ def test_other_customers_accounts_look_missing(client):
+     assert client.get("/accounts/ZZZ-9999/transactions", headers=headers()).status_code == 404
+ 
+ 
++def test_search_finds_only_the_customers_own_accounts(client):
++    def search(name):
++        reply = client.get("/accounts/search", params={"name": name}, headers=headers())
++        return [row["id"] for row in reply.json()]
++
++    assert search("account") == ["AOI-1001"]
++    assert search("' OR 1=1 --") == []
++    assert search("%") == []
++    assert client.get("/accounts/search", params={"name": "a"}).status_code == 401
++
++
+ def test_transfer_moves_money_once(client, store):
+     assert pay(client).status_code == 201
+     again = pay(client)

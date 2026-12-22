@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7} # Give a hijacked release time to be noticed.
+  - package-ecosystem: pip
+    directories: [/, /app]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+  - package-ecosystem: docker
+    directory: /app
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}

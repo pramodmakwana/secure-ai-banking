@@ -1,0 +1,16 @@
+.venv
+.tools
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.shipgate/
+reports/
+.env*
+*.pem
+*.key
+*.db
+.terraform/
+*.tfstate*
+*.tfplan
+tfplan.json
