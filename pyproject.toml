@@ -12,7 +12,7 @@ shipgate = "shipgate.cli:main"
 packages = ["shipgate"]
 
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
